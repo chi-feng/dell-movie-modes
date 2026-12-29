@@ -1,0 +1,9 @@
+__pycache__/
+*.lnk
+*.reg
+.venv/
+.env
+CLAUDE.local.md
+*.mp4
+!HDR-steps.mp4
+!SDR-steps.mp4

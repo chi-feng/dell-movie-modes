@@ -1,0 +1,26 @@
+Movie Modes  |  Dell U4025QW and MPC-HC
+
+Launch MovieModes.pyw with Python on Windows. If you installed the shortcuts, search Start for Movie Modes. All number keys and function keys below apply while the app is active. Close MPC-HC before each test or mode change.
+
+1   Display P3 with Windows automatic color management
+2   sRGB with automatic color management off
+3   Choose an HDR10-compatible movie. Playback opens paused.
+4   Check SDR black levels.
+5   View the HDR pattern converted to SDR.
+6   View the same pattern in HDR10.
+F1  Open this guide. F2 opens the app folder. F3 opens GitHub.
+
+Dim highlights
+If shadow steps are visible but lights look dull, leave black level alone. Compare 5 and 6 under the same lighting. The lower row shows whether bright steps remain distinct. Check the 100, 200, 300 and 450 nit patches. A brighter HDR result can reflect the extra headroom of the HDR display mode. If both patterns look good, compare a familiar scene using regular MPC-HC and option 3. A single scene can be deliberately dark. Patterns are diagnostic aids, not a calibration.
+
+MPC-HC statistics
+Press Ctrl+J during playback. For a compatible Dolby Vision source in SDR expect Convert to SDR. For HDR10 expect HDR10 on, BT.2020, PQ and Passthrough. Mastering metadata does not measure your screen. Use HDR10 passthrough only for HDR10-compatible files. Native Dolby Vision and HDR10+ output are not provided.
+
+Recovery
+Exit MPC-HC completely to end an HDR session. If interrupted, close MPC-HC, turn off Use HDR in Windows if needed, then select 1 or 2 again. If HDR is unavailable, check Dell Smart HDR and DDC/CI. Switching the monitor capability can temporarily blank the screen. Save your original renderer settings and color profile before first use.
+
+Checking shadow detail
+
+Open SDR-steps.mp4 in MPC-HC fullscreen. The top row is limited-range video. Code 16 should match the background. Code 17 may be hard to see. Look for gradually lighter blocks, especially 20 through 32. If even 24 and 26 merge with black, check the monitor in subdued room light. The lower row should progress to white.
+
+HDR-steps.mp4 uses PQ and BT.2020. Each label gives source luminance in nits, not the expected monitor brightness. Look for separate steps from 0.1 to 10. The very darkest steps may disappear on an LCD. This is a static PQ conversion test without dynamic metadata.
