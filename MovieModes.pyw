@@ -9,7 +9,7 @@ def api(v):
         raise OSError(v, "Display configuration error")
 
 
-def target():
+def display():
     n, m = I(), I()
     api(u.GetDisplayConfigBufferSizes(2, c.byref(n), c.byref(m)))
     p = (I * (18 * n.value))()
@@ -22,7 +22,11 @@ def target():
     api(u.DisplayConfigGetDeviceInfo(info))
     if "U4025QW" not in c.wstring_at(c.addressof(info) + 36, 64):
         raise RuntimeError("Dell U4025QW required")
-    return t
+    return t, p[2]
+
+
+def target():
+    return display()[0]
 
 
 def status():
@@ -55,12 +59,53 @@ def idle():
             raise RuntimeError("Select MPC Video Renderer in MPC-HC first.")
 
 
-def renderer(hdr):
+MODES = {"hdr": (1, 0), "auto": (1, 2), "p3": (0, 0)}
+
+
+def policy():
+    with reg.OpenKey(reg.HKEY_CURRENT_USER, vr) as k:
+        pair = tuple(
+            reg.QueryValueEx(k, name)[0]
+            for name in ("HdrPassthrough", "HdrToggleDisplay")
+        )
+    return next((key for key, value in MODES.items() if value == pair), "custom")
+
+
+def factory():
+    t, source = display()
+    luid = c.c_ulonglong(t[0] + (t[1] << 32))
+    g = c.windll.mscms
+    scope = I()
+    api(g.ColorProfileGetDisplayUserScope(luid, source, c.byref(scope)))
+    if scope.value != 1:
+        raise RuntimeError("Enable per-user display profiles first.")
+
+    def current():
+        s = c.c_wchar_p()
+        api(g.ColorProfileGetDisplayDefault(1, luid, source, 0, 8, c.byref(s)))
+        try:
+            return s.value
+        finally:
+            c.windll.kernel32.LocalFree(c.cast(s, c.c_void_p))
+
+    name = "Dell_U4025QW_HDR_v4_MHC2.icm"
+    if current() != name:
+        api(g.ColorProfileSetDisplayDefaultAssociation(1, name, 0, 8, luid, source))
+        if current() != name:
+            raise RuntimeError("Check the Dell factory HDR profile in Windows.")
+
+
+def renderer(mode):
+    hdr, toggle = MODES[mode]
     with reg.OpenKey(reg.HKEY_CURRENT_USER, vr, 0, reg.KEY_SET_VALUE) as k:
         for name, v in dict(
             HdrPassthrough=int(hdr),
-            HdrToggleDisplay=0,
-            HdrPreferDoVi=int(not hdr),
+            HdrToggleDisplay=toggle,
+            DisplayNits=90,
+            UseD3D11=1,
+            VPRTXVideoHDR=0,
+            VPSuperResolution=0,
+            HdrPreferDoVi=0,
             ConvertToSdr=1,
         ).items():
             reg.SetValueEx(k, name, 0, reg.REG_DWORD, v)
@@ -71,7 +116,7 @@ def switch(kind, on):
     time.sleep(1.8)
 
 
-def preset(p3):
+def preset():
     target()
     d = c.windll.dxva2
     u.MonitorFromPoint.restype = w.HANDLE
@@ -86,7 +131,7 @@ def preset(p3):
         raise RuntimeError("Enable Dell DDC/CI.")
     h = w.HANDLE(pm.handle)
     try:
-        value = 61 if p3 else 11
+        value = 61
 
         def read():
             v = I()
@@ -101,7 +146,7 @@ def preset(p3):
             return v.value
 
         if read() != value:
-            if not d.SetVCPFeature(h, 240 if p3 else 20, 161 if p3 else 1):
+            if not d.SetVCPFeature(h, 240, 161):
                 raise RuntimeError("Choose the Dell color preset manually.")
             time.sleep(2.2)
             if read() != value:
@@ -126,50 +171,48 @@ def preset(p3):
         or "U4025QW" not in a.desc
     ):
         raise RuntimeError("Check the primary display.")
-    icm = "Dell_U4025QW_DisplayP3_V2.icm" if p3 else "Dell_U4025QW_sRGB_v2.icm"
+    icm = "Dell_U4025QW_DisplayP3_V2.icm"
     if not c.windll.mscms.WcsSetDefaultColorProfile(1, a.key, 0, 0, 0, icm):
         raise RuntimeError("Check the Dell ICC profile in Windows.")
 
 
-def sdr(p3):
+def configure(mode):
+    if mode not in MODES:
+        raise ValueError(mode)
     idle()
-    renderer(False)
-    if status() == 2:
-        switch(16, False)
-    if status() == 2:
-        raise RuntimeError("Turn Windows HDR off and try again.")
-    if status() == 1 and not p3:
-        switch(17, False)
-    preset(p3)
-    if status() != int(p3):
-        switch(17, p3)
-    if status() != int(p3):
-        raise RuntimeError("Check Windows automatic color management.")
+    before = status()
+    if mode != "p3":
+        factory()
+    try:
+        if mode == "hdr":
+            if before != 2:
+                switch(16, True)
+            if status() != 2:
+                raise RuntimeError("Check Dell Smart HDR and Windows HDR support.")
+        else:
+            if before == 2:
+                switch(16, False)
+            if status() == 2:
+                raise RuntimeError("Turn off Windows HDR first.")
+            preset()
+            if status() != 1:
+                switch(17, True)
+            if status() != 1:
+                raise RuntimeError("Check Windows automatic color management.")
+        renderer(mode)
+    except Exception:
+        if (status() == 2) != (before == 2):
+            switch(16, before == 2)
+        if before != 2 and status() != before:
+            switch(17, before == 1)
+        raise
 
 
 def movie(path):
     idle()
     if not player.is_file() or not Path(path).is_file():
         raise RuntimeError("Movie or MPC-HC unavailable.")
-    before = status()
-    if before == 2:
-        raise RuntimeError("Choose an SDR mode first.")
-    try:
-        switch(16, True)
-        if status() != 2:
-            raise RuntimeError("Check Dell Smart HDR and Windows HDR support.")
-        renderer(True)
-        args = [str(player), "/new", "/open", str(path)]
-
-        sp.run(args, check=True)
-    finally:
-        renderer(False)
-        if status() == 2:
-            switch(16, False)
-        if status() != before:
-            switch(17, before == 1)
-        if status() != before:
-            raise RuntimeError("Select your SDR mode again.")
+    sp.Popen([str(player), "/new", "/open", str(path)])
 
 
 BASE = Path(__file__).resolve().parent
@@ -181,18 +224,6 @@ def resource(name):
     if not path.is_file():
         raise FileNotFoundError(f"Keep {name} beside MovieModes.pyw.")
     return path
-
-
-def pattern(hdr_source, passthrough):
-    path = resource("HDR-steps.mp4" if hdr_source else "SDR-steps.mp4")
-    if passthrough:
-        movie(path)
-    else:
-        idle()
-        if status() == 2:
-            raise RuntimeError("Choose an SDR mode first.")
-        renderer(False)
-        sp.Popen([str(player), "/new", "/open", str(path)])
 
 
 def gui():
@@ -213,24 +244,30 @@ def gui():
 
     label("DELL U4025QW    /    MPC-HC", 10, "#83dfcc")
     state = label("Checking display...", 18, "white")
-    label("Close MPC-HC before switching. Exit the player to return from HDR.")
+
+    label("Choose Movie HDR once in the Dell menu. Close MPC-HC to switch.")
 
     def update():
         try:
-            state.config(
-                text=[
-                    "SDR   /   standard gamut",
-                    "SDR   /   wide gamut",
-                    "HDR   /   active",
-                ][status()]
-            )
-        except Exception as e:
-            state.config(text="Display unavailable", fg="#ffbd86")
+            signal = ["SDR", "Wide gamut SDR", "HDR"][status()]
+            name = {
+                "hdr": "Always HDR",
+                "auto": "Auto",
+                "p3": "Display P3",
+                "custom": "Custom",
+            }[policy()]
+            state.config(text=f"{name}   /   {signal} signal", fg="white")
+        except Exception:
+            state.config(text="Display or player unavailable", fg="#ffbd86")
+
+    def poll():
+        update()
+        root.after(2500, poll)
 
     def open_movie():
         path = filedialog.askopenfilename(
             parent=root,
-            title="Choose an HDR10-compatible movie",
+            title="Choose a movie",
             filetypes=[
                 ("Video", "*.mp4 *.mkv *.m2ts *.mov *.ts"),
                 ("All files", "*.*"),
@@ -277,20 +314,33 @@ def gui():
 
     row(
         [
-            ("1", "Display P3", lambda: sdr(True), False),
-            ("2", "sRGB", lambda: sdr(False), False),
+            ("1", "Always HDR", lambda: configure("hdr"), False),
+            ("2", "Auto", lambda: configure("auto"), False),
+            ("3", "Display P3", lambda: configure("p3"), False),
         ]
     )
-    row([("3", "Open movie in HDR10...", open_movie, True)], True)
-    label("TEST PATTERNS", 10, "#83dfcc", 15)
-    row([("4", "SDR black levels", lambda: pattern(False, False), False)])
+    label("Auto switches for HDR video in MPC and returns to SDR on close.")
+    row([("O", "Open movie...", open_movie, False)], True)
+    root.bind("o", lambda e: run(open_movie, False))
+    label("TESTS   /   CURRENT MODE", 10, "#83dfcc", 15)
     row(
         [
-            ("5", "HDR pattern in SDR", lambda: pattern(True, False), False),
-            ("6", "HDR pattern in HDR10", lambda: pattern(True, True), True),
+            ("4", "SDR blacks", lambda: movie(resource("SDR-steps.mp4")), False),
+            ("5", "HDR steps", lambda: movie(resource("HDR-steps.mp4")), False),
         ]
     )
-    label("Compare 5 and 6 for dim highlights. Close MPC-HC between tests.")
+    row(
+        [
+            ("6", "HDR reds", lambda: movie(resource("HDR-red.mp4")), False),
+            (
+                "7",
+                "Browser reds",
+                lambda: os.startfile(resource("Red-check.html")),
+                False,
+            ),
+        ]
+    )
+    label("Close MPC between clips. Press Ctrl+J in MPC for signal details.")
     label("RESOURCES", 10, "#83dfcc", 14)
     row(
         [
@@ -305,7 +355,7 @@ def gui():
         ]
     )
     label("Press the key shown on each button while this window is active.")
-    update()
+    poll()
     root.mainloop()
 
 
@@ -313,8 +363,8 @@ if __name__ == "__main__":
     try:
         if len(sys.argv) == 1:
             gui()
-        elif sys.argv[1] in ("--p3", "--srgb"):
-            sdr(sys.argv[1] == "--p3")
+        elif sys.argv[1] in ("--p3", "--auto", "--hdr"):
+            configure(sys.argv[1][2:])
         else:
             movie(sys.argv[1])
     except Exception as e:

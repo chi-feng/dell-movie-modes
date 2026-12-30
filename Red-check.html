@@ -1,0 +1,22 @@
+﻿<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Red check | sRGB and Display P3</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#181818;color:#eee;font:18px/1.45 'Segoe UI',sans-serif}main{max-width:1150px;margin:7vh auto;padding:0 28px}h1{font-size:36px;font-weight:550;letter-spacing:-1px;margin:.3em 0}p{color:#bebebe;max-width:870px}section{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin:32px 0 12px}article{text-align:center}b{display:block;font-weight:550;margin-top:16px}small{font-size:14px;color:#aaa}.swatch{height:clamp(135px,25vh,340px)}.left{background:#f00}.mid{background:color(display-p3 .917488 .200287 .138561)}.right{background:color(display-p3 1 0 0)}.gray{display:flex;height:66px;margin:28px 0 8px}.gray i{flex:1}aside{padding-top:18px;border-top:1px solid #444;margin:30px 0}#gamut{color:#eee;font-weight:600}button{padding:11px 16px;background:#383838;color:#fff;cursor:pointer;border:1px solid #555;border-radius:6px;margin:10px 8px 12px 0;font:inherit}body.light{background:#eee;color:#181818}body.light p,body.light small,body.light #gamut{color:#333}body.hide .mid,body.hide .right{background:red}
+</style>
+<main><small>DISPLAY CHECK &nbsp; / &nbsp; BROWSER</small><h1>Where do you see a seam?</h1>
+<p>The first two patches describe the same red in different color spaces. They should blend together. The right patch asks for a more saturated red.</p>
+<section><article><div class="swatch left"></div><b>1 &nbsp; sRGB red</b><small>Standard web red</small></article>
+<article><div class="swatch mid"></div><b>2 &nbsp; Matched red</b><small>Same color encoded in Display P3</small></article>
+<article><div class="swatch right"></div><b>3 &nbsp; P3 red</b><small>Wider gamut</small></article></section>
+<button onclick="document.body.classList.toggle('light')">Light / dark surround</button><button onclick="document.body.classList.toggle('hide');this.textContent=document.body.classList.contains('hide')?'Restore comparison':'Make all three sRGB'">Make all three sRGB</button>
+<p>If all three match, this browser test shows no visible extra red range. It cannot tell which stage mapped the colors together. Try test 6 in Movie Modes for HDR video.</p>
+<div class="gray" id="reds"></div><small>Increasing saturation within sRGB. Compare the final three steps.</small>
+<aside><span id="gamut"></span><div class="gray" id="neutral"></div><small>Neutral gray steps from black to white. Look for a color tint.</small><p>This checks relative differences. It cannot establish absolute accuracy or measure your monitor. The browser reports its output capability below the patches.</p></aside></main>
+<script>
+document.querySelector('#gamut').textContent= !CSS.supports('color','color(display-p3 1 0 0)')?'Display P3 CSS is unavailable in this browser.':matchMedia('(color-gamut: p3)').matches?'This browser reports a P3-capable output.':'This browser reports a standard-gamut output. P3 red may be clipped.';
+for(let n of [0,12,24,38,56,80,104,128,152,176,200,224,240,255]){let el=document.createElement('i');el.style.background='rgb('+[n,n,n].join(',')+')';document.querySelector('#neutral').append(el)}
+for(const n of [255,220,185,150,120,95,75,55,35,15,0]){
+ const patch=document.createElement('i');
+ patch.style.background='rgb(255,'+n+','+n+')';
+ document.querySelector('#reds').append(patch);
+}
+</script></html>
