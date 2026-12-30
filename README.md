@@ -2,6 +2,8 @@
 
 A small Windows launcher for the Dell U4025QW and MPC-HC. Switch between managed Display P3 and sRGB for everyday playback, or open an HDR10 movie and return to SDR when the player exits.
 
+<img src='preview.svg' width='455' alt='Movie Modes interface preview with Display P3, sRGB, HDR10, grayscale tests and help shortcuts'>
+
 ## Setup
 
 Tested on Windows 11 25H2 with a single U4025QW over DisplayPort, an RTX 4090, Python 3.10 with Tk, MPC-HC 2.6.2 x64 from K-Lite and MPC Video Renderer 0.9.19. Other hardware and versions are untested.
@@ -29,3 +31,4 @@ HDR10 passthrough does not provide native Dolby Vision or HDR10+ dynamic metadat
 ## Development
 
 No third-party runtime packages are required. Run `python -m unittest -v` on Windows. Tests mock hardware changes and player launches. Real display testing requires the monitor and interrupts the desktop.
+
