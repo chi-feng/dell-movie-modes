@@ -1,14 +1,25 @@
-﻿Movie Modes   /   Dell U4025QW
+Movie Modes   /   Dell U4025QW
 
 Ctrl+Alt+M opens Movie Modes when the shortcuts are installed.
 Close MPC-HC before changing modes or opening another test.
-Choose Movie HDR once under Smart HDR on the monitor.
+Choose DisplayHDR 600, Desktop or Movie HDR under Smart HDR on the monitor.
+Only Auto needs MPC Video Renderer. Modes 1 and 3 change Windows
+and the display even when another renderer is selected. In that
+case the app leaves playback settings alone.
 
 1   Always HDR for movies and games. Windows stays in HDR.
 2   Auto starts in Display P3 SDR. Open an HDR10 movie normally
     in MPC-HC and close the player to return to SDR.
 3   Display P3 keeps Windows in SDR, including for HDR movies.
 O   Choose a movie. Press Space in MPC to play.
+
+8   Display Lab runs without MPC. Try 5 for desktop white, D to
+    match it, R to reset, B for split view or Space to switch actual
+    SDR and HDR surfaces. 2 shows light steps, 3 color and 4 curves.
+    Windows stays in HDR. A high SDR white can make SDR look brighter.
+9   Optional RTX requests for MPC Video Renderer. Try Super Resolution
+    through 1080p first. Keep Video HDR off during reference checks.
+    Save only with MPC closed. Driver activation can vary.
 
 Check the signal
 Press Ctrl+J in MPC. For HDR10 passthrough look for PQ, BT.2020

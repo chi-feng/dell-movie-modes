@@ -54,9 +54,16 @@ def idle():
         ).lower()
     ):
         raise RuntimeError("Close MPC-HC first, then try again.")
-    with reg.OpenKey(reg.HKEY_CURRENT_USER, r"Software\MPC-HC\MPC-HC\Settings") as k:
-        if reg.QueryValueEx(k, "DSVidRen")[0] != 14:
-            raise RuntimeError("Select MPC Video Renderer in MPC-HC first.")
+
+
+def renderer_selected():
+    try:
+        with reg.OpenKey(
+            reg.HKEY_CURRENT_USER, r"Software\MPC-HC\MPC-HC\Settings"
+        ) as k:
+            return reg.QueryValueEx(k, "DSVidRen")[0] == 14
+    except OSError:
+        return False
 
 
 MODES = {"hdr": (1, 0), "auto": (1, 2), "p3": (0, 0)}
@@ -97,14 +104,12 @@ def factory():
 
 def renderer(mode):
     hdr, toggle = MODES[mode]
-    with reg.OpenKey(reg.HKEY_CURRENT_USER, vr, 0, reg.KEY_SET_VALUE) as k:
+    with reg.CreateKeyEx(reg.HKEY_CURRENT_USER, vr, 0, reg.KEY_SET_VALUE) as k:
         for name, v in dict(
             HdrPassthrough=int(hdr),
             HdrToggleDisplay=toggle,
             DisplayNits=90,
             UseD3D11=1,
-            VPRTXVideoHDR=0,
-            VPSuperResolution=0,
             HdrPreferDoVi=0,
             ConvertToSdr=1,
         ).items():
@@ -179,7 +184,15 @@ def preset():
 def configure(mode):
     if mode not in MODES:
         raise ValueError(mode)
-    idle()
+    use_mpc = renderer_selected()
+    if mode == "auto" and not use_mpc:
+        raise RuntimeError(
+            "Auto requires MPC Video Renderer. Select it in MPC-HC under "
+            "Options > Playback > Output, then exit MPC-HC. "
+            "Always HDR and Display P3 also work without it."
+        )
+    if use_mpc:
+        idle()
     before = status()
     if mode != "p3":
         factory()
@@ -199,7 +212,8 @@ def configure(mode):
                 switch(17, True)
             if status() != 1:
                 raise RuntimeError("Check Windows automatic color management.")
-        renderer(mode)
+        if use_mpc:
+            renderer(mode)
     except Exception:
         if (status() == 2) != (before == 2):
             switch(16, before == 2)
@@ -226,6 +240,35 @@ def resource(name):
     return path
 
 
+def launch_lab():
+    for name in ("dx11.py", "lab.hlsl"):
+        resource(name)
+    sp.Popen([sys.executable, "-I", str(resource("DisplayLab.pyw"))])
+
+
+def video_options():
+    with reg.OpenKey(reg.HKEY_CURRENT_USER, vr) as key:
+
+        def value(name):
+            try:
+                return reg.QueryValueEx(key, name)[0]
+            except FileNotFoundError:
+                return 0
+
+        return value("VPSuperResolution"), value("VPRTXVideoHDR")
+
+
+def set_video_options(vsr, hdr):
+    if vsr not in range(5) or hdr not in (0, 1):
+        raise ValueError("Unknown renderer settings")
+    idle()
+    if not renderer_selected():
+        raise RuntimeError("Select MPC Video Renderer in MPC-HC first.")
+    with reg.OpenKey(reg.HKEY_CURRENT_USER, vr, 0, reg.KEY_SET_VALUE) as key:
+        reg.SetValueEx(key, "VPSuperResolution", 0, reg.REG_DWORD, vsr)
+        reg.SetValueEx(key, "VPRTXVideoHDR", 0, reg.REG_DWORD, hdr)
+
+
 def gui():
     import tkinter as tk
 
@@ -245,20 +288,30 @@ def gui():
     label("DELL U4025QW    /    MPC-HC", 10, "#83dfcc")
     state = label("Checking display...", 18, "white")
 
-    label("Choose Movie HDR once in the Dell menu. Close MPC-HC to switch.")
+    label("Choose your Smart HDR preset on the Dell. Close MPC-HC to switch.")
+    player_state = label("")
 
     def update():
         try:
             signal = ["SDR", "Wide gamut SDR", "HDR"][status()]
+            state.config(text=f"Windows   /   {signal} signal", fg="white")
+        except Exception:
+            state.config(text="Display unavailable", fg="#ffbd86")
+        if not renderer_selected():
+            player_state.config(
+                text="Display only   /   Auto requires MPC Video Renderer"
+            )
+            return
+        try:
             name = {
-                "hdr": "Always HDR",
+                "hdr": "HDR passthrough",
                 "auto": "Auto",
-                "p3": "Display P3",
+                "p3": "Convert to SDR",
                 "custom": "Custom",
             }[policy()]
-            state.config(text=f"{name}   /   {signal} signal", fg="white")
-        except Exception:
-            state.config(text="Display or player unavailable", fg="#ffbd86")
+        except OSError:
+            name = "Select a mode to configure playback"
+        player_state.config(text=f"MPC Video Renderer   /   {name}")
 
     def poll():
         update()
@@ -322,6 +375,65 @@ def gui():
     label("Auto switches for HDR video in MPC and returns to SDR on close.")
     row([("O", "Open movie...", open_movie, False)], True)
     root.bind("o", lambda e: run(open_movie, False))
+
+    def rtx():
+        if not renderer_selected():
+            raise RuntimeError("Select MPC Video Renderer in MPC-HC first.")
+        vsr, hdr = video_options()
+        win = tk.Toplevel(root)
+        win.title("MPC Video Renderer   /   RTX")
+        win.transient(root)
+        win.configure(bg=bg, padx=20, pady=16)
+
+        def note(text):
+            tk.Label(
+                win, text=text, fg="white", bg=bg, font=("Segoe UI", 10), justify="left"
+            ).pack(anchor="w", pady=4)
+
+        note("Request Super Resolution for sources up to")
+        names = ["Off", "SD", "720p", "1080p", "1440p"]
+        selected = tk.StringVar(win, value=names[vsr] if vsr in range(5) else "Off")
+        tk.OptionMenu(win, selected, *names).pack(fill="x")
+        convert = tk.IntVar(win, value=int(bool(hdr)))
+        tk.Checkbutton(
+            win,
+            text="Request RTX Video HDR for SDR sources",
+            variable=convert,
+            bg=bg,
+            fg="white",
+            selectcolor=bg,
+            activebackground=bg,
+            activeforeground="white",
+            font=("Segoe UI", 10),
+        ).pack(anchor="w", pady=10)
+        note(
+            "Try 1080p first with Video HDR unchecked.\nEnable the matching feature in NVIDIA settings.\nThese are player requests. Driver activation can vary.\nClose MPC before saving. Reopen your video to test."
+        )
+
+        def save():
+            try:
+                set_video_options(names.index(selected.get()), convert.get())
+            except Exception as e:
+                messagebox.showerror("RTX", str(e), parent=win)
+                return
+            win.destroy()
+
+        tk.Button(
+            win,
+            text="Save player settings",
+            command=save,
+            relief="flat",
+            pady=7,
+            bg="#83dfcc",
+        ).pack(fill="x", pady=8)
+        win.grab_set()
+
+    row(
+        [
+            ("8", "Display Lab  /  Direct3D", launch_lab, False),
+            ("9", "RTX video options", rtx, False),
+        ]
+    )
     label("TESTS   /   CURRENT MODE", 10, "#83dfcc", 15)
     row(
         [
